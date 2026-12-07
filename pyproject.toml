@@ -1,3 +1,36 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "posemargins"
+version = "2.0.0"
+description = "Conformal safety margins for human keypoints: a guaranteed safety disc around every joint of any YOLO pose model"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Hessam Kaveh"}]
+requires-python = ">=3.9"
+dependencies = ["numpy", "opencv-python", "scipy"]
+keywords = ["conformal-prediction", "pose-estimation", "human-robot-collaboration", "safety", "robotics"]
+classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License",
+               "Topic :: Scientific/Engineering :: Artificial Intelligence"]
+
+[project.optional-dependencies]
+yolo = ["ultralytics>=8.3"]
+calibrate = ["ultralytics>=8.3", "pycocotools", "tqdm"]
+
+[project.scripts]
+posemargins = "posemargins.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HessamKaveh/pose-safety-margins"
+
+[tool.setuptools]
+packages = ["posemargins"]
+
+[tool.setuptools.package-data]
+posemargins = ["calibrations/*.json"]
+
 [tool.ruff]
 line-length = 120
 
@@ -6,5 +39,5 @@ select = ["E", "F"]
 ignore = ["E501", "E702", "E741"]  # research code style: `a; b` one-liners, short names like `l`
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]

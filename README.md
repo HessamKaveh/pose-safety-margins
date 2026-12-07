@@ -1,16 +1,115 @@
-# How close can a robot get? Conformal safety margins for human keypoints
+# pose-safety-margins: a guaranteed safety disc around every human joint
 
-[![CI](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml/badge.svg)](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml) ![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg) ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24465847.svg)](https://doi.org/10.5281/zenodo.24465847)
+[![CI](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml/badge.svg)](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24465847.svg)](https://doi.org/10.5281/zenodo.24465847) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/HessamKaveh/pose-safety-margins/blob/main/examples/quickstart.ipynb)
 
-A robot sharing a workspace with people needs more than a skeleton: it needs to know **how far from each predicted joint the real joint could be**. This study wraps a 2D human-pose estimator with **conformal prediction**, which turns every predicted joint into a safety disc with a statistical guarantee ("the true joint lies inside with probability ≥ 90 %"). It then tests where that guarantee holds, where it quietly fails, and what it costs in margin size.
+**`posemargins`** wraps any YOLO11 pose model with **conformal prediction**. Every predicted joint becomes a disc that comes with a statistical guarantee: *with probability ≥ 90 %, all joints of a detected person lie inside their discs*. A robot sharing space with people can use the discs as safety margins. The repo is also a study of **when that guarantee breaks**, and what it takes to repair it.
+
+<p align="center"><img src="results/figures/demo.gif" width="100%"></p>
+
+*Shipped 90 % whole-body calibration for YOLO11s-pose. Right: the same frames with camera motion blur. The discs grow on their own, but the detector also loses 3 of 8 people. No margin can protect a person who is never detected (finding 4 below).*
+
+## Quickstart
+
+```bash
+pip install "posemargins[yolo] @ git+https://github.com/HessamKaveh/pose-safety-margins"
+```
+
+```python
+import cv2
+from posemargins import SafetyMargins
+
+sm = SafetyMargins("yolo11s-pose.pt", alpha=0.1, mode="whole-body")   # shipped COCO calibration
+img = cv2.imread("workcell.jpg")
+people = sm(img)                                    # list of Person: keypoints, conf, radius (px)
+
+for p in people:
+    if p.contains(tool_xy):                          # robot tool point inside any disc?
+        robot.slow_down()
+    print(p.min_distance(tool_xy))                   # px to the nearest disc edge (< 0 = inside)
+
+cv2.imwrite("out.jpg", sm.draw(img, people))
+people = sm(img, depth=depth_m, fx=fx)               # RGB-D: radius_m per joint, in metres
+```
+
+```bash
+posemargins demo --source 0 --show                                  # webcam
+posemargins demo --source video.mp4 --out out.mp4
+posemargins list                                                    # shipped calibrations
+posemargins calibrate --images my_cell/ --annotations my_cell.json \
+                      --model yolo11s-pose.pt --out my_cell.json    # your camera, COCO keypoint format
+```
+
+Shipped calibrations: YOLO11 **n / s / m**-pose × **per-joint / whole-body** × **α = 0.2 / 0.1 / 0.05**, each fitted on all 5,300–5,800 detected people of COCO val2017. Calibrations are small JSON files, and `Calibration.fit(err, h, joint, conf, person)` works with any pose model that gives keypoint confidences.
+
+### How it works
+
+| Mode | Score | Guarantee |
+|---|---|---|
+| `per-joint` | Mondrian split conformal on e / h, one quantile per joint × keypoint-confidence tercile | each joint is inside its disc with prob. ≥ 1 − α (per joint type and confidence group) |
+| `whole-body` | max over a person's joints of e / (h · u), where u[joint, confidence] is a scale table fitted on a disjoint half of the calibration people | **all** labelled joints of a person are inside with prob. ≥ 1 − α |
+
+e = pixel error, h = detected box height. So a disc scales with the person's size in the image and grows when the model is unsure of a joint. Ground truth is matched to detections by box IoU (Hungarian, IoU ≥ 0.5), not by keypoint similarity, so badly posed but well detected people are kept in calibration.
+
+---
+
+## Part 2: an off-the-shelf detector, end to end
+
+Part 1 (below) used ground-truth boxes. Here a YOLO11 pose model has to **find** the people itself, the way it would on a robot. All numbers are on COCO val2017: 6,352 labelled people in 2,346 images. They are means over 100 random 50/50 calibration/test splits **by image**, with 2.5–97.5 % ranges in brackets. Distances in cm assume a 170 cm person and are an illustration only.
+
+| # | Question | Finding |
+|---|---|---|
+| 1 | **Does the guarantee hold on a real detector?** | **Yes, for every model and level.** Per-joint coverage is 90.0–90.1 % at 90 % and 95.0–95.1 % at 95 %. Whole-body person coverage is 90.0–90.1 % [87.9, 92.0] and 95.0–95.1 %, for YOLO11 n, s and m alike. |
+| 2 | **Is "90 % per joint" safe?** | **No.** With per-joint discs, only **55 %** of people have all their joints covered (fixed radius: 58 %). Whole-body discs restore **90 %** person coverage, at a median of 30 cm instead of 11 cm (YOLO11s). |
+| 3 | **Does a better model buy smaller margins?** | **Yes.** The 90 % whole-body median disc shrinks from **34 → 30 → 27 cm** going n → s → m, and the wrist disc from 42 → 30 → 27 cm. |
+| 4 | **What is the biggest hole in the safety case?** | **The detector, not the keypoints.** On clean images YOLO11 n / s / m **miss 17 / 11 / 8 %** of people outright: 60 / 42 / 31 % of people under 64 px tall, and 39 / 31 / 23 % of people with < 5 labelled joints. Under heavy motion blur YOLO11s detects only **45 %** of people. In low light it detects **40 %**, and with JPEG q = 5 only **10 %**. Every guarantee here is *conditional on detection*. |
+| 5 | **Does a clean calibration survive a dirty camera?** | **No.** Calibrated on clean images and deployed on blurred, dark or compressed ones, whole-body person coverage falls from 90 % to **63 / 57 / 61 %**. |
+| 6 | **How much data does it take to repair?** | **About 200 labelled images.** Recalibrating on 200 images from the corrupted camera restores **90.0 / 90.5 / 90.6 %**. Even 50 images reach 91–92 % for blur and low light, but with wide ranges. This is the purpose of `posemargins calibrate`. |
+| 7 | **Who is still left out?** | **Occluded joints, though the confidence bins help.** At 90 % per-joint, occluded joints get 73.5 % coverage with a fixed radius and **81.6 %** with confidence-binned discs. Whole-body discs cover 93 % of them. |
+
+<p align="center"><img src="results/figures/yolo_recalibration.png" width="100%"></p>
+
+<p align="center"><img src="results/figures/yolo_coverage.png" width="80%"></p>
+
+<details><summary>Full table: YOLO11s-pose, α = 0.1 (n and m in <code>results/yolo.json</code>)</summary>
+
+| Method | Joint coverage | Person coverage (all joints) | Median disc | Median wrist disc |
+|---|---|---|---|---|
+| conformal, fixed radius per joint | 89.9 % [88.7, 91.0] | 58.0 % [54.5, 60.8] | 17.9 cm | – |
+| `per-joint` (confidence-binned) | 90.1 % [89.1, 91.0] | 55.2 % [52.8, 57.7] | **11.1 cm** | 16.8 cm |
+| `whole-body` | 97.9 % [97.4, 98.2] | **90.0 % [87.9, 91.6]** | 30.2 cm | 30.4 cm |
+
+| Shift (severity 3) | Detection recall | Whole-body person cov., clean calibration | … recalibrated on 200 corrupted images |
+|---|---|---|---|
+| none | 88.6 % | 90.0 % | – |
+| motion blur | 44.8 % | 63.3 % [59.1, 67.7] | 90.0 % |
+| low light | 40.0 % | 57.1 % [53.3, 62.1] | 90.5 % |
+| JPEG (q = 5) | 9.7 % | 60.8 % [55.4, 66.0] | 90.6 % |
+
+</details>
+
+**Practical takeaway for HRC:** use **whole-body** margins, **recalibrate on ~200 images** from your own camera, and **monitor detection recall separately**. A pose-margin guarantee says nothing about the people the detector never sees.
+
+**Limitations of part 2.** COCO photos are not a workcell camera, so the shipped calibrations are a starting point and not a certificate. The discs are 2D. `radius_m` lifts them to metres at the joint's depth but adds no depth error, so treat it as a lower bound. The guarantee is marginal over people like the calibration people, and it holds only for people who were detected.
+
+Reproduce part 2 (~10 min on a 4 GB laptop GPU, plus ~1 min of CPU):
+
+```bash
+pip install -e ".[calibrate]" && export COCO_ROOT=/path/to/coco   # val2017/ + annotations/person_keypoints_val2017.json
+python src/yolo_study.py collect && python src/yolo_study.py analyze
+python src/make_demo.py /path/to/MOT17/train/MOT17-09-FRCNN/img1 results/figures/demo.gif 0 50 3
+```
+
+---
+
+## Part 1: how close can a robot get? (SimpleBaseline, ground-truth boxes)
+
+The original study. Here the pose model is given ground-truth person boxes, which isolates keypoint uncertainty from detection errors. Its spread-based uncertainty from the heatmap allows a finer comparison of methods: heatmap Gaussian, fixed, adaptive, Mondrian and whole-body.
 
 <p align="center"><img src="results/figures/examples.png" width="95%"></p>
 
 *90 % safety discs from adaptive conformal prediction on an unseen COCO image. Under heavy motion blur the discs grow automatically. Red = the true joint (×) fell outside its disc.*
 
----
-
-## Key findings
+### Key findings (part 1)
 
 All numbers are on COCO val2017 people the model never saw in training (6,352 people, 68,215 labelled joints, 2,346 images). Calibration and test sets are random 50/50 splits **by image**, repeated 200 times; brackets are 2.5–97.5 % ranges over repeats. Distances are converted to centimetres for a 170 cm person, for illustration only.
 
@@ -29,7 +128,8 @@ All numbers are on COCO val2017 people the model never saw in training (6,352 pe
 
 ---
 
-## 1. Setup
+
+### 1.1 Setup
 
 | | |
 |---|---|
@@ -40,7 +140,7 @@ All numbers are on COCO val2017 people the model never saw in training (6,352 pe
 | Heatmap spread σ | second moment of the flip-averaged heatmap around its peak, minus the σ = 2 target blur, mapped to image pixels |
 | Splits | 50/50 calibration/test by **image**, 200 random repeats |
 
-## 2. Methods
+### 1.2 Methods
 
 | | Method | Score / radius | Guarantee |
 |---|---|---|---|
@@ -52,9 +152,9 @@ All numbers are on COCO val2017 people the model never saw in training (6,352 pe
 
 q is the finite-sample conformal quantile, the ⌈(n+1)(1−α)⌉-th smallest calibration score (`src/conformal.py`).
 
-## 3. Results
+### 1.3 Results
 
-### Calibration (clean images)
+#### Calibration (clean images)
 
 <p align="center"><img src="results/figures/reliability.png" width="48%"></p>
 
@@ -68,7 +168,7 @@ q is the finite-sample conformal quantile, the ⌈(n+1)(1−α)⌉-th smallest c
 
 *Mean discs are capped at 2 × person height.* Mondrian has the smallest *typical* disc but a heavier tail: it spends its margin on the low-confidence joints.
 
-### Who is left unprotected?
+#### Who is left unprotected?
 
 <p align="center"><img src="results/figures/subgroup_coverage.png" width="90%"></p>
 
@@ -76,7 +176,7 @@ q is the finite-sample conformal quantile, the ⌈(n+1)(1−α)⌉-th smallest c
 
 The face joints need discs of only 4–6 cm. Wrists, hips, knees and ankles need 12–15 cm (adaptive) or 20–25 cm (fixed). Ankles and wrists are the least precisely localised joints, and the wrists are the ones most likely to be near a robot.
 
-### Distribution shift: calibrated clean, deployed corrupted
+#### Distribution shift: calibrated clean, deployed corrupted
 
 <p align="center"><img src="results/figures/shift_coverage.png" width="100%"></p>
 
@@ -92,14 +192,14 @@ Five corruptions a workcell camera meets (motion blur, sensor noise, low light w
 
 All conformal guarantees assume calibration and deployment data are exchangeable, and this table shows how fast that assumption fails. The ranking B < C < D is stable across every corruption and severity: the more a method lets the model's own uncertainty shape the disc, the more of the shift it absorbs. The heatmap Gaussian (A) stays above 88 %, but only because it is over-wide everywhere.
 
-## 4. Limitations
+### 1.4 Limitations
 
-- **2D image-plane margins.** A robot needs 3D margins. The centimetre values here are an illustration (person height = 170 cm), not metric depth. The natural next step is to lift the discs with an RGB-D camera.
-- **Ground-truth boxes.** Detection errors (missed or misplaced people) are not included. A missed person has no disc at all.
+- **2D image-plane margins.** A robot needs 3D margins. The centimetre values here are an illustration (person height = 170 cm), not metric depth. The package's `depth=` option gives a first RGB-D lifting.
+- **Ground-truth boxes.** Detection errors (missed or misplaced people) are not included here. Part 2 measures them with a real detector.
 - **Synthetic corruptions.** They approximate, but do not replace, data from a real workcell camera.
 - **Marginal guarantees.** Even Mondrian conformal prediction guarantees coverage only within the groups it conditions on (here: confidence terciles), not for every person.
 
-## 5. Reproduce
+### 1.5 Reproduce
 
 ```bash
 pip install -r requirements.txt
@@ -117,15 +217,31 @@ src/conformal.py    methods A, B, C, D and W
 src/analyze.py      repeated image-level splits, all experiments and figures
 ```
 
+
+## Code
+
+```
+posemargins/calibration.py   Calibration: per-joint (Mondrian) and whole-body conformal margins, save/load
+posemargins/core.py          SafetyMargins (YOLO11 pose + calibration), Person, draw, to_metric (RGB-D)
+posemargins/data.py          COCO-format loading, IoU matching, error collection for calibration
+posemargins/corruptions.py   motion blur, noise, low light, JPEG, occluder (seeded, 3 severities)
+posemargins/cli.py           posemargins demo | calibrate | list
+src/yolo_study.py            part 2 experiments; writes the shipped calibrations
+src/infer.py, src/analyze.py part 1 experiments
+```
+
 ## References
 
 - Angelopoulos & Bates, *A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification*, 2021.
 - Papadopoulos et al., *Normalized nonconformity measures for regression conformal prediction*, 2008 (adaptive scores).
 - Vovk et al., *Algorithmic Learning in a Random World*, 2005 (Mondrian conformal prediction).
 - Xiao et al., *Simple Baselines for Human Pose Estimation and Tracking*, ECCV 2018.
+- Jocher et al., *Ultralytics YOLO11*, 2024.
+- Milan et al., *MOT16: A Benchmark for Multi-Object Tracking*, 2016 (MOT17 frames in the demo GIF, CC BY-NC-SA 3.0).
 - Hendrycks & Dietterich, *Benchmarking Neural Network Robustness to Common Corruptions and Perturbations*, ICLR 2019.
 
 ## Author
+
 Hessam Kaveh — Research Fellow, Italian Institute of Technology (IIT)
 
 ## Citation
@@ -135,9 +251,9 @@ If you use this code, please cite it (metadata in [`CITATION.cff`](CITATION.cff)
 ```bibtex
 @software{kaveh2026_pose_safety_margins,
   author  = {Kaveh, Hessam},
-  title   = {How close can a robot get? Conformal safety margins for human keypoints},
+  title   = {pose-safety-margins: conformal safety margins for human keypoints},
   year    = {2026},
-  version = {1.0.0},
+  version = {2.0.0},
   doi     = {10.5281/zenodo.24465847},
   url     = {https://github.com/HessamKaveh/pose-safety-margins},
   license = {MIT}

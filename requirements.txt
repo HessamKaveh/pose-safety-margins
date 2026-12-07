@@ -4,3 +4,6 @@ opencv-python
 numpy
 matplotlib
 pycocotools
+scipy
+ultralytics>=8.3
+tqdm

@@ -4,3 +4,4 @@ cache/
 logs/
 *.pt
 *.npz
+*.egg-info/

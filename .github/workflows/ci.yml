@@ -21,7 +21,8 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           grep -vE '^(torch|torchvision)([<>=!~ ;]|$)' requirements.txt > /tmp/requirements-rest.txt
           pip install -r /tmp/requirements-rest.txt pytest ruff
+          pip install -e .
       - name: Lint
-        run: ruff check src tests
+        run: ruff check src tests posemargins
       - name: Test
         run: pytest -q
