@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-title: "pose-safety-margins: conformal safety margins for human keypoints"
+title: "posemargins: conformal safety margins for human keypoints"
 authors:
   - family-names: Kaveh
     given-names: Hessam
     affiliation: "Istituto Italiano di Tecnologia (IIT)"
-repository-code: "https://github.com/HessamKaveh/pose-safety-margins"
+repository-code: "https://github.com/HessamKaveh/posemargins"
 license: MIT
 doi: 10.5281/zenodo.24465847
 version: 2.0.0

@@ -1,6 +1,6 @@
-# pose-safety-margins: a guaranteed safety disc around every human joint
+# posemargins: a guaranteed safety disc around every human joint
 
-[![CI](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml/badge.svg)](https://github.com/HessamKaveh/pose-safety-margins/actions/workflows/ci.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24465847.svg)](https://doi.org/10.5281/zenodo.24465847) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/HessamKaveh/pose-safety-margins/blob/main/examples/quickstart.ipynb)
+[![CI](https://github.com/HessamKaveh/posemargins/actions/workflows/ci.yml/badge.svg)](https://github.com/HessamKaveh/posemargins/actions/workflows/ci.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24465847.svg)](https://doi.org/10.5281/zenodo.24465847) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/HessamKaveh/posemargins/blob/main/examples/quickstart.ipynb)
 
 **`posemargins`** wraps any YOLO11 pose model with **conformal prediction**. Every predicted joint becomes a disc that comes with a statistical guarantee: *with probability ≥ 90 %, all joints of a detected person lie inside their discs*. A robot sharing space with people can use the discs as safety margins. The repo is also a study of **when that guarantee breaks**, and what it takes to repair it.
 
@@ -11,7 +11,7 @@
 ## Quickstart
 
 ```bash
-pip install "posemargins[yolo] @ git+https://github.com/HessamKaveh/pose-safety-margins"
+pip install "posemargins[yolo] @ git+https://github.com/HessamKaveh/posemargins"
 ```
 
 ```python
@@ -251,11 +251,11 @@ If you use this code, please cite it (metadata in [`CITATION.cff`](CITATION.cff)
 ```bibtex
 @software{kaveh2026_pose_safety_margins,
   author  = {Kaveh, Hessam},
-  title   = {pose-safety-margins: conformal safety margins for human keypoints},
+  title   = {posemargins: conformal safety margins for human keypoints},
   year    = {2026},
   version = {2.0.0},
   doi     = {10.5281/zenodo.24465847},
-  url     = {https://github.com/HessamKaveh/pose-safety-margins},
+  url     = {https://github.com/HessamKaveh/posemargins},
   license = {MIT}
 }
 ```

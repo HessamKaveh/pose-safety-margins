@@ -23,7 +23,7 @@ calibrate = ["ultralytics>=8.3", "pycocotools", "tqdm"]
 posemargins = "posemargins.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/HessamKaveh/pose-safety-margins"
+Homepage = "https://github.com/HessamKaveh/posemargins"
 
 [tool.setuptools]
 packages = ["posemargins"]
